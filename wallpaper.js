@@ -3,102 +3,112 @@
 
   const canvas = document.getElementById('wallpaper');
   const ctx = canvas.getContext('2d', { alpha: false });
-  const data = window.PORTRAIT_DATA;
-  const ramp = data?.ramp || ' .,:;-~=+*!?#%@08&$';
-  const mouse = { x: 0.5, y: 0.45, active: false };
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
+  const ramp = ' .,:;-~=+*!?#%@08&$';
+
+  const mouse = { x: -9999, y: -9999, active: false };
+  let image = null;
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
   }
 
-  function render(time) {
-    if (!data || !Array.isArray(data.cells)) {
+  function loadImage() {
+    image = new Image();
+    image.onload = () => requestAnimationFrame(draw);
+    image.onerror = () => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#fff';
-      ctx.font = '16px monospace';
+      ctx.fillStyle = '#888';
+      ctx.font = '18px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Portrait data could not be loaded', canvas.width / 2, canvas.height / 2);
+      ctx.fillText('Portrait image not found', canvas.width / 2, canvas.height / 2);
+    };
+    // Cache-busting prevents an old portrait from remaining in the browser.
+    image.src = 'portrait.webp?v=202612011813';
+  }
+
+  function draw(time) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+
+    if (!image || !image.complete || !image.naturalWidth) {
+      requestAnimationFrame(draw);
       return;
     }
 
-    const cols = data.cols || 220;
-    const rows = data.rows || 92;
-    const sourceRatio = (data.srcW || 1024) / (data.srcH || 576);
-    const scale = Math.min(width / (data.srcW || 1024), height / (data.srcH || 576));
-    const drawW = (data.srcW || 1024) * scale;
-    const drawH = (data.srcH || 576) * scale;
-    const left = (width - drawW) / 2;
-    const top = (height - drawH) / 2;
-    const cellW = drawW / cols;
-    const cellH = drawH / rows;
-    const fontSize = Math.max(4, cellH * 1.08);
-    const t = time * 0.001;
+    const cols = width < 700 ? 100 : 220;
+    const rows = width < 700 ? 170 : 92;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, width, height);
-    ctx.font = `500 ${fontSize}px Menlo, Monaco, Consolas, monospace`;
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const drawWidth = image.naturalWidth * scale;
+    const drawHeight = image.naturalHeight * scale;
+    const offsetX = (width - drawWidth) / 2;
+    const offsetY = (height - drawHeight) / 2;
+
+    const sample = document.createElement('canvas');
+    sample.width = cols;
+    sample.height = rows;
+    const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
+
+    // Fill then cover-crop the portrait exactly like a full-screen wallpaper.
+    sampleCtx.fillStyle = '#000';
+    sampleCtx.fillRect(0, 0, cols, rows);
+    const sampleScale = Math.max(cols / image.naturalWidth, rows / image.naturalHeight);
+    const sw = image.naturalWidth * sampleScale;
+    const sh = image.naturalHeight * sampleScale;
+    sampleCtx.drawImage(image, (cols - sw) / 2, (rows - sh) / 2, sw, sh);
+
+    const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
+    const cellWidth = width / cols;
+    const cellHeight = height / rows;
+    const fontSize = Math.max(4, Math.min(cellWidth, cellHeight) * 1.15);
+
+    ctx.font = `500 ${fontSize}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Subtle, periodic blink; eye cells are encoded in portrait-data.js.
-    const blinkPhase = (t % 5.2);
-    const blink = blinkPhase > 4.92 ? Math.sin(((blinkPhase - 4.92) / 0.28) * Math.PI) : 0;
-    const gazeX = mouse.active ? (mouse.x - 0.5) * 0.22 : Math.sin(t * 0.45) * 0.025;
-    const gazeY = mouse.active ? (mouse.y - 0.45) * 0.12 : Math.sin(t * 0.7) * 0.012;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const pixelIndex = (row * cols + col) * 4;
+        let red = pixels[pixelIndex];
+        let green = pixels[pixelIndex + 1];
+        let blue = pixels[pixelIndex + 2];
 
-    for (const cell of data.cells) {
-      const [c, r, charIndex, baseLum, region, hairWeight, strand, zone, eyeU, eyeV] = cell;
-      let x = left + (c + 0.5) * cellW;
-      let y = top + (r + 0.5) * cellH;
-      let lum = baseLum;
+        const luminance = 0.299 * red + 0.587 * green + 0.114 * blue;
+        if (luminance < 8) continue;
 
-      // Hair regions flow in softly moving, strand-coherent waves.
-      if (region === 1) {
-        const phase = t * (0.75 + zone * 0.035) + strand * 0.62 + zone * 1.7;
-        const movement = Math.sin(phase + r * 0.045) * (hairWeight / 100) * Math.min(7, drawW * 0.007);
-        x += movement;
-        y += Math.cos(phase * 0.7 + r * 0.025) * (hairWeight / 100) * 1.4;
-        lum += Math.sin(t * 1.5 + strand * 0.8 + r * 0.08) * 10 * (hairWeight / 100);
-      } else if (region === 3 || region === 4) {
-        // Track the pointer subtly and close the eye during the blink.
-        const u = eyeU / 100;
-        const v = eyeV / 100;
-        const pupil = Math.hypot(u - gazeX, v - gazeY) < 0.34;
-        lum = blink > 0.65 ? Math.min(lum, 68) : (pupil ? Math.min(lum, 28) : lum);
-      } else if (region === 5) {
-        lum += Math.sin(t * 2.2) * 18;
-      } else if (region === 2 || region === 6 || region === 7) {
-        lum += Math.sin(t * 0.8 + r * 0.06) * 2.2;
-      }
+        let x = col * cellWidth + cellWidth / 2;
+        let y = row * cellHeight + cellHeight / 2;
 
-      if (mouse.active) {
-        const dx = x - mouse.x;
-        const dy = y - mouse.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance < 55 && distance > 1) {
-          const push = (1 - distance / 55) * 4;
-          x += (dx / distance) * push;
-          y += (dy / distance) * push;
+        const shimmer = Math.sin(time * 0.0018 + col * 0.23 + row * 0.16) * 4;
+        let light = Math.max(0, Math.min(255, luminance + shimmer));
+
+        if (mouse.active) {
+          const dx = x - mouse.x;
+          const dy = y - mouse.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance < 70 && distance > 1) {
+            const force = (1 - distance / 70) * 7;
+            x += dx / distance * force;
+            y += dy / distance * force;
+          }
         }
-      }
 
-      lum = Math.max(0, Math.min(255, lum));
-      const idx = Math.max(0, Math.min(ramp.length - 1, charIndex));
-      ctx.fillStyle = `rgb(${lum},${lum},${Math.min(255, lum + 5)})`;
-      ctx.fillText(ramp[idx], x, y);
+        const rampIndex = Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1));
+        ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
+        ctx.fillText(ramp[rampIndex], x, y);
+      }
     }
 
-    requestAnimationFrame(render);
+    requestAnimationFrame(draw);
   }
 
   window.addEventListener('resize', resize);
@@ -110,5 +120,5 @@
   window.addEventListener('pointerleave', () => { mouse.active = false; });
 
   resize();
-  requestAnimationFrame(render);
+  loadImage();
 })();
