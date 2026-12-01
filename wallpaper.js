@@ -19,30 +19,37 @@
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const width = innerWidth;
     const height = innerHeight;
-    const cols = width < 700 ? 100 : 220;
-    const rows = width < 700 ? 150 : 92;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
+
     if (!image?.naturalWidth) {
       requestAnimationFrame(draw);
       return;
     }
 
-    // Sample the NEW portrait itself, so its silhouette—not the old portrait-data.js—appears.
+    // Fit the whole portrait inside the viewport with black side/bottom space.
+    // No cover-crop or face zoom: desktop and mobile stay proportionally consistent.
+    const cols = width < 700 ? 110 : 220;
+    const rows = width < 700 ? 70 : 92;
+
     const sample = document.createElement('canvas');
     sample.width = cols;
     sample.height = rows;
     const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
-    const scale = Math.max(cols / image.naturalWidth, rows / image.naturalHeight);
-    const sw = image.naturalWidth * scale;
-    const sh = image.naturalHeight * scale;
-    sampleCtx.drawImage(image, (cols - sw) / 2, (rows - sh) / 2, sw, sh);
-    const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
 
+    const fit = Math.min(cols / image.naturalWidth, rows / image.naturalHeight);
+    const sw = image.naturalWidth * fit;
+    const sh = image.naturalHeight * fit;
+    sampleCtx.fillStyle = '#000';
+    sampleCtx.fillRect(0, 0, cols, rows);
+    sampleCtx.drawImage(image, (cols - sw) / 2, (rows - sh) / 2, sw, sh);
+
+    const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
     const cellW = width / cols;
     const cellH = height / rows;
+
     ctx.font = `500 ${Math.max(4, cellH * 1.08)}px Menlo, Monaco, Consolas, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -55,8 +62,6 @@
 
         let x = (col + 0.5) * cellW;
         let y = (row + 0.5) * cellH;
-        const wave = Math.sin(time * 0.0012 + col * 0.12 + row * 0.06) * 2.2;
-        x += wave;
 
         if (mouse.active) {
           const dx = x - mouse.x;
@@ -69,18 +74,29 @@
           }
         }
 
-        const light = Math.max(0, Math.min(255, lum + Math.sin(time * 0.0018 + col * 0.2 + row * 0.08) * 4));
-        const index = Math.max(0, Math.min(ramp.length - 1, Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
+        const shimmer = Math.sin(time * 0.0018 + col * 0.20 + row * 0.08) * 4;
+        const light = Math.max(0, Math.min(255, lum + shimmer));
+        const index = Math.max(0, Math.min(ramp.length - 1,
+          Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
+
         ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
         ctx.fillText(ramp[index], x, y);
       }
     }
+
     requestAnimationFrame(draw);
   }
 
   image = new Image();
   image.onload = () => requestAnimationFrame(draw);
-  image.src = 'portrait.webp?v=202612021';
+  image.onerror = () => {
+    ctx.fillStyle = '#888';
+    ctx.font = '18px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Portrait image not found', innerWidth / 2, innerHeight / 2);
+  };
+  image.src = 'portrait.webp?v=202612021530';
+
   addEventListener('resize', resize);
   addEventListener('pointermove', event => {
     mouse.x = event.clientX;
@@ -88,5 +104,6 @@
     mouse.active = true;
   });
   addEventListener('pointerleave', () => { mouse.active = false; });
+
   resize();
 })();
