@@ -5,6 +5,7 @@
   const ctx = canvas.getContext('2d', { alpha: false });
   const ramp = ' .,:;-~=+*!?#%@08&$';
   const image = new Image();
+  const pointer = { x: -10000, y: -10000, active: false };
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -12,6 +13,14 @@
     canvas.height = Math.round(window.innerHeight * dpr);
     canvas.style.width = `${window.innerWidth}px`;
     canvas.style.height = `${window.innerHeight}px`;
+  }
+
+  function movePointer(event) {
+    const source = event.touches ? event.touches[0] : event;
+    if (!source) return;
+    pointer.x = source.clientX;
+    pointer.y = source.clientY;
+    pointer.active = true;
   }
 
   function draw(time) {
@@ -30,8 +39,6 @@
 
     const aspect = image.naturalWidth / image.naturalHeight;
 
-    // Match the reference: a centered portrait, full viewport height,
-    // at 42% of the desktop viewport width. It never stretches or crops.
     let portraitHeight = viewportHeight;
     let portraitWidth = portraitHeight * aspect;
     const widthLimit = viewportWidth < 700
@@ -79,8 +86,21 @@
         const rampIndex = Math.max(0, Math.min(ramp.length - 1,
           Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
 
-        const x = left + (col + 0.5) * cellWidth;
-        const y = top + (row + 0.5) * cellHeight;
+        let x = left + (col + 0.5) * cellWidth;
+        let y = top + (row + 0.5) * cellHeight;
+
+        if (pointer.active) {
+          const dx = x - pointer.x;
+          const dy = y - pointer.y;
+          const distance = Math.hypot(dx, dy);
+          const radius = Math.min(95, viewportWidth * 0.08);
+
+          if (distance > 0.1 && distance < radius) {
+            const force = (1 - distance / radius) * 16;
+            x += dx / distance * force;
+            y += dy / distance * force;
+          }
+        }
 
         ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
         ctx.fillText(ramp[rampIndex], x, y);
@@ -97,8 +117,13 @@
     ctx.textAlign = 'center';
     ctx.fillText('Portrait image not found', innerWidth / 2, innerHeight / 2);
   };
-  image.src = 'portrait.webp?v=202612021820';
+  image.src = 'portrait.webp?v=202612021835';
 
   window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', movePointer, { passive: true });
+  window.addEventListener('pointerleave', () => { pointer.active = false; });
+  window.addEventListener('touchmove', movePointer, { passive: true });
+  window.addEventListener('touchend', () => { pointer.active = false; });
+
   resize();
 })();
