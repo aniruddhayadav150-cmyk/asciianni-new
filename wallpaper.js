@@ -27,7 +27,7 @@
       ctx.textAlign = 'center';
       ctx.fillText('Portrait image not found', innerWidth / 2, innerHeight / 2);
     };
-    image.src = 'portrait-converted.webp';
+    image.src = 'portrait.webp';
   }
 
   function draw(time) {
