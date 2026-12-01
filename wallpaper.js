@@ -1,87 +1,95 @@
 (() => {
-  'strict';
+  'use strict';
 
   const canvas = document.getElementById('wallpaper');
   const ctx = canvas.getContext('2d', { alpha: false });
   const ramp = ' .,:;-~=+*!?#%@08&$';
-  let image;
+  const image = new Image();
 
   function resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(innerWidth * dpr);
-    canvas.height = Math.round(innerHeight * dpr);
-    canvas.style.width = `${innerWidth}px`;
-    canvas.style.height = `${innerHeight}px`;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    canvas.style.width = `${window.innerWidth}px`;
+    canvas.style.height = `${window.innerHeight}px`;
   }
 
   function draw(time) {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const width = innerWidth;
-    const height = innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, viewportWidth, viewportHeight);
 
-    if (!image?.naturalWidth) {
+    if (!image.naturalWidth || !image.naturalHeight) {
       requestAnimationFrame(draw);
       return;
     }
 
-    // Keep the portrait's true aspect ratio. On desktop it is nearly full-height,
-    // matching the reference, and on mobile it fits the screen instead of stretching.
-    const ratio = image.naturalWidth / image.naturalHeight;
-    const maxWidth = width < 700 ? width : width * 0.42;
-    let drawH = height;
-    let drawW = drawH * ratio;
+    const aspect = image.naturalWidth / image.naturalHeight;
 
-    if (drawW > maxWidth) {
-      drawW = maxWidth;
-      drawH = drawW / ratio;
+    // Match the reference: a centered portrait, full viewport height,
+    // at 42% of the desktop viewport width. It never stretches or crops.
+    let portraitHeight = viewportHeight;
+    let portraitWidth = portraitHeight * aspect;
+    const widthLimit = viewportWidth < 700
+      ? viewportWidth
+      : viewportWidth * 0.42;
+
+    if (portraitWidth > widthLimit) {
+      portraitWidth = widthLimit;
+      portraitHeight = portraitWidth / aspect;
     }
 
-    const left = (width - drawW) / 2;
-    const top = (height - drawH) / 2;
+    const left = (viewportWidth - portraitWidth) / 2;
+    const top = (viewportHeight - portraitHeight) / 2;
 
-    const rows = width < 700 ? 140 : 92;
-    const cols = Math.max(40, Math.round(rows * ratio));
+    const rows = viewportWidth < 700 ? 140 : 92;
+    const cols = Math.max(40, Math.round(rows * aspect));
 
     const sample = document.createElement('canvas');
     sample.width = cols;
     sample.height = rows;
+
     const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
     sampleCtx.drawImage(image, 0, 0, cols, rows);
-
     const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
-    const cellW = drawW / cols;
-    const cellH = drawH / rows;
 
-    ctx.font = `500 ${Math.max(4, cellH * 1.08)}px Menlo, Monaco, Consolas, monospace`;
+    const cellWidth = portraitWidth / cols;
+    const cellHeight = portraitHeight / rows;
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.max(4, cellHeight * 1.08)}px Menlo, Monaco, Consolas, monospace`;
 
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
-        const p = (row * cols + col) * 4;
-        const lum = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
-        if (lum < 8) continue;
+        const offset = (row * cols + col) * 4;
+        const luminance =
+          0.299 * pixels[offset] +
+          0.587 * pixels[offset + 1] +
+          0.114 * pixels[offset + 2];
 
-        const x = left + (col + 0.5) * cellW;
-        const y = top + (row + 0.5) * cellH;
+        if (luminance < 8) continue;
+
         const shimmer = Math.sin(time * 0.0018 + col * 0.20 + row * 0.08) * 3;
-        const light = Math.max(0, Math.min(255, lum + shimmer));
-        const index = Math.max(0, Math.min(ramp.length - 1,
+        const light = Math.max(0, Math.min(255, luminance + shimmer));
+        const rampIndex = Math.max(0, Math.min(ramp.length - 1,
           Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
 
+        const x = left + (col + 0.5) * cellWidth;
+        const y = top + (row + 0.5) * cellHeight;
+
         ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
-        ctx.fillText(ramp[index], x, y);
+        ctx.fillText(ramp[rampIndex], x, y);
       }
     }
 
     requestAnimationFrame(draw);
   }
 
-  image = new Image();
   image.onload = () => requestAnimationFrame(draw);
   image.onerror = () => {
     ctx.fillStyle = '#888';
@@ -89,8 +97,8 @@
     ctx.textAlign = 'center';
     ctx.fillText('Portrait image not found', innerWidth / 2, innerHeight / 2);
   };
-  image.src = 'portrait.webp?v=202612021730';
+  image.src = 'portrait.webp?v=202612021820';
 
-  addEventListener('resize', resize);
+  window.addEventListener('resize', resize);
   resize();
 })();
