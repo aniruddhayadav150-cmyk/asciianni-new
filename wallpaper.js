@@ -3,12 +3,11 @@
 
   const canvas = document.getElementById('wallpaper');
   const ctx = canvas.getContext('2d', { alpha: false });
-  const ramp = ' .,:;-~=+*!?#%@08&$';
+  const DATA = window.PORTRAIT_DATA;
+  const ramp = DATA?.ramp || ' .,:;-~=+*!?#%@08&$';
   const mouse = { x: -9999, y: -9999, active: false };
 
   let image = null;
-  let cols = 220;
-  let rows = 92;
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -18,29 +17,37 @@
     canvas.style.height = innerHeight + 'px';
   }
 
-  function draw(time) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    if (!image) {
-      ctx.fillStyle = '#8c8c8c';
+  function loadImage() {
+    image = new Image();
+    image.onload = () => requestAnimationFrame(draw);
+    image.onerror = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#888';
       ctx.font = '18px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Uploading portrait.webp...', canvas.width / 2, canvas.height / 2);
+      ctx.fillText('Portrait image not found', innerWidth / 2, innerHeight / 2);
+    };
+    image.src = 'portrait-converted.webp';
+  }
+
+  function draw(time) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
+
+    if (!image || !image.complete) {
       requestAnimationFrame(draw);
       return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = innerWidth;
-    const ch = innerHeight;
-
-    const scale = Math.max(cw / image.width, ch / image.height);
+    const cols = DATA?.cols || 220;
+    const rows = DATA?.rows || 92;
+    const scale = Math.max(innerWidth / image.width, innerHeight / image.height);
     const dw = image.width * scale;
     const dh = image.height * scale;
-    const ox = (cw - dw) / 2;
-    const oy = (ch - dh) / 2;
+    const ox = (innerWidth - dw) / 2;
+    const oy = (innerHeight - dh) / 2;
 
     const off = document.createElement('canvas');
     off.width = cols;
@@ -49,13 +56,7 @@
     offCtx.drawImage(image, 0, 0, cols, rows);
     const pixels = offCtx.getImageData(0, 0, cols, rows).data;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, cw, ch);
-
-    const cellW = cw / cols;
-    const cellH = ch / rows;
-    const fontSize = Math.max(5.5, Math.min(cellW, cellH) * 1.45);
+    const fontSize = Math.max(5.5, Math.min(innerWidth / cols, innerHeight / rows) * 1.45);
     ctx.font = `500 ${fontSize}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -74,9 +75,9 @@
           const dy = sy - mouse.y;
           const dist = Math.hypot(dx, dy);
           if (dist < 75 && dist > 1) {
-            const f = (1 - dist / 75) * 8;
-            sx += dx / dist * f;
-            sy += dy / dist * f;
+            const force = (1 - dist / 75) * 8;
+            sx += dx / dist * force;
+            sy += dy / dist * force;
           }
         }
 
@@ -93,16 +94,12 @@
 
   window.addEventListener('resize', resize);
   window.addEventListener('pointermove', e => {
-    mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
   });
   window.addEventListener('pointerleave', () => { mouse.active = false; });
 
   resize();
-  image = new Image();
-  image.onload = () => requestAnimationFrame(draw);
-  image.onerror = () => {
-    console.error('portrait.webp not found');
-    requestAnimationFrame(draw);
-  };
-  image.src = 'portrait.webp';
+  loadImage();
 })();
