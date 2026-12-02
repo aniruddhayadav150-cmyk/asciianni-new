@@ -80,14 +80,14 @@
           ? Math.min(1, (imageY - 0.12) * 1.8)
           : rightLock ? Math.min(0.75, (imageY - 0.20) * 1.5) : 0;
 
-        // Eye masks use portrait-relative coordinates and are kept separate from the nose.
+        // Eye centers and bounds are fitted to the supplied portrait (normalized image coordinates).
         const leftEye = (
-          Math.pow((imageX - 0.510) / 0.038, 2) +
-          Math.pow((imageY - 0.365) / 0.025, 2)
+          Math.pow((imageX - 0.462) / 0.044, 2) +
+          Math.pow((imageY - 0.350) / 0.018, 2)
         ) <= 1;
         const rightEye = (
-          Math.pow((imageX - 0.665) / 0.032, 2) +
-          Math.pow((imageY - 0.352) / 0.025, 2)
+          Math.pow((imageX - 0.675) / 0.047, 2) +
+          Math.pow((imageY - 0.358) / 0.018, 2)
         ) <= 1;
 
         particles.push({
