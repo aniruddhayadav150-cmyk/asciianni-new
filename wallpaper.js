@@ -74,12 +74,21 @@
         const imageX = (col + 0.5) / cols;
         const imageY = (row + 0.5) / rows;
 
-        // The portrait's loose side locks move slightly; the face and scalp stay anchored.
         const leftLock = imageX > 0.27 && imageX < 0.55 && imageY > 0.12;
         const rightLock = imageX > 0.70 && imageX < 0.90 && imageY > 0.20;
         const hairWeight = leftLock
           ? Math.min(1, (imageY - 0.12) * 1.8)
           : rightLock ? Math.min(0.75, (imageY - 0.20) * 1.5) : 0;
+
+        // Correct, tightly bounded eye regions; no forehead or nose pixels.
+        const leftEye = (
+          Math.pow((imageX - 0.568) / 0.040, 2) +
+          Math.pow((imageY - 0.365) / 0.025, 2)
+        ) <= 1;
+        const rightEye = (
+          Math.pow((imageX - 0.665) / 0.032, 2) +
+          Math.pow((imageY - 0.352) / 0.025, 2)
+        ) <= 1;
 
         particles.push({
           ox: originX,
@@ -94,11 +103,7 @@
           imageX,
           imageY,
           hairWeight,
-          // Eye positions follow the source portrait coordinates used to build the ASCII art.
-          eye: imageY > 0.31 && imageY < 0.405 && (
-            Math.hypot((imageX - 0.568), (imageY - 0.365) * 1.7) < 0.046 ||
-            Math.hypot((imageX - 0.665), (imageY - 0.352) * 1.7) < 0.040
-          )
+          eye: leftEye || rightEye
         });
       }
     }
@@ -134,9 +139,12 @@
     ctx.textBaseline = 'middle';
 
     for (const particle of particles) {
-      // Reveal from top to bottom: all rows finish within 1.5 seconds.
-      const rowDelay = particle.imageY * 1180;
-      const fallProgress = reduceMotion ? 1 : Math.max(0, Math.min(1, (elapsed - rowDelay) / 320));
+      // Top-to-bottom entrance completes in exactly 2 seconds.
+      const rowDelay = particle.imageY * 1500;
+      const fallDuration = 500;
+      const fallProgress = reduceMotion
+        ? 1
+        : Math.max(0, Math.min(1, (elapsed - rowDelay) / fallDuration));
       const easedFall = 1 - Math.pow(1 - fallProgress, 3);
       const fallDistance = 48 + ((particle.col * 17 + particle.row * 31) % 42);
 
@@ -149,7 +157,6 @@
         : particle.oy;
 
       if (fallProgress < 1) {
-        // Each character starts just above its final position and drops into place.
         particle.x = targetX;
         particle.y = targetY - fallDistance * (1 - easedFall);
         particle.vx = 0;
@@ -175,7 +182,6 @@
         particle.y += particle.vy;
       }
 
-      // Hide most eye detail for a brief, subtle blink, then restore it smoothly.
       const eyeLight = particle.eye ? 1 - blink * 0.72 : 1;
       const shimmer = Math.sin(time * 0.0018 + particle.col * 0.20 + particle.row * 0.08) * 3;
       const light = Math.max(0, Math.min(255, (particle.luminance + shimmer) * eyeLight));
