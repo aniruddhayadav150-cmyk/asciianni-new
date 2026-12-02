@@ -134,19 +134,20 @@
     const elapsed = entranceStartedAt ? time - entranceStartedAt : 0;
     const radius = width < 700 ? 55 : 78;
     const blink = blinkAmount(elapsed);
+    const fontSize = height / (width < 700 ? 140 : 92) * 1.08;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     for (const particle of particles) {
-      // Top-to-bottom entrance completes in exactly 2 seconds.
-      const rowDelay = particle.imageY * 1500;
-      const fallDuration = 500;
+      // Start on black, then let a softly staggered wave of particles fall together.
+      // 120ms blank + 850ms stagger + 1030ms fall = 2 seconds total.
+      const rowDelay = 120 + particle.imageY * 850;
+      const fallDuration = 1030;
       const fallProgress = reduceMotion
         ? 1
         : Math.max(0, Math.min(1, (elapsed - rowDelay) / fallDuration));
       const easedFall = 1 - Math.pow(1 - fallProgress, 3);
-      const fallDistance = 48 + ((particle.col * 17 + particle.row * 31) % 42);
 
       const wind = reduceMotion ? 0 : Math.sin(time * 0.0015 + particle.row * 0.075 + particle.col * 0.025)
         * (width < 700 ? 1.15 : 2.1) * particle.hairWeight;
@@ -155,10 +156,11 @@
       const targetY = particle.eye
         ? particle.oy + (particle.oy - height * 0.365) * (eyeSqueeze - 1)
         : particle.oy;
+      const startY = -Math.max(16, fontSize * 2);
 
       if (fallProgress < 1) {
         particle.x = targetX;
-        particle.y = targetY - fallDistance * (1 - easedFall);
+        particle.y = startY + (targetY - startY) * easedFall;
         particle.vx = 0;
         particle.vy = 0;
       } else {
@@ -188,7 +190,6 @@
       const index = Math.max(0, Math.min(ramp.length - 1,
         Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
 
-      const fontSize = height / (width < 700 ? 140 : 92) * 1.08;
       ctx.font = `500 ${Math.max(4, fontSize)}px Menlo, Monaco, Consolas, monospace`;
       ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
       ctx.fillText(ramp[index], particle.x, particle.y);
