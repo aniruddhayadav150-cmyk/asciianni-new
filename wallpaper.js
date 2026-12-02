@@ -6,10 +6,12 @@
   const ramp = ' .,:;-~=+*!?#%@08&$';
   const pointer = { x: 0, y: 0, active: false };
   const image = new Image();
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let particles = [];
   let lastWidth = 0;
   let lastHeight = 0;
+  let entranceStartedAt = 0;
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -69,6 +71,15 @@
 
         const originX = left + (col + 0.5) * cellWidth;
         const originY = top + (row + 0.5) * cellHeight;
+        const imageX = (col + 0.5) / cols;
+        const imageY = (row + 0.5) / rows;
+
+        // The portrait's loose side locks move slightly; the face and scalp stay anchored.
+        const leftLock = imageX > 0.27 && imageX < 0.55 && imageY > 0.12;
+        const rightLock = imageX > 0.70 && imageX < 0.90 && imageY > 0.20;
+        const hairWeight = leftLock
+          ? Math.min(1, (imageY - 0.12) * 1.8)
+          : rightLock ? Math.min(0.75, (imageY - 0.20) * 1.5) : 0;
 
         particles.push({
           ox: originX,
@@ -79,10 +90,26 @@
           vy: 0,
           luminance,
           col,
-          row
+          row,
+          imageX,
+          imageY,
+          hairWeight,
+          // Eye positions follow the source portrait coordinates used to build the ASCII art.
+          eye: imageY > 0.31 && imageY < 0.405 && (
+            Math.hypot((imageX - 0.568), (imageY - 0.365) * 1.7) < 0.046 ||
+            Math.hypot((imageX - 0.665), (imageY - 0.352) * 1.7) < 0.040
+          )
         });
       }
     }
+  }
+
+  function blinkAmount(elapsed) {
+    if (reduceMotion || elapsed < 2600) return 0;
+    const phase = (elapsed - 2600) % 5400;
+    const duration = 190;
+    if (phase >= duration) return 0;
+    return Math.sin((phase / duration) * Math.PI);
   }
 
   function draw(time) {
@@ -99,33 +126,59 @@
       buildParticles();
     }
 
+    const elapsed = entranceStartedAt ? time - entranceStartedAt : 0;
     const radius = width < 700 ? 55 : 78;
+    const blink = blinkAmount(elapsed);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     for (const particle of particles) {
-      if (pointer.active) {
-        const dx = particle.x - pointer.x;
-        const dy = particle.y - pointer.y;
-        const distance = Math.hypot(dx, dy);
+      // Reveal from top to bottom: all rows finish within 1.5 seconds.
+      const rowDelay = particle.imageY * 1180;
+      const fallProgress = reduceMotion ? 1 : Math.max(0, Math.min(1, (elapsed - rowDelay) / 320));
+      const easedFall = 1 - Math.pow(1 - fallProgress, 3);
+      const fallDistance = 48 + ((particle.col * 17 + particle.row * 31) % 42);
 
-        if (distance > 0.1 && distance < radius) {
-          const force = (1 - distance / radius) * 2.8;
-          particle.vx += (dx / distance) * force;
-          particle.vy += (dy / distance) * force;
+      const wind = reduceMotion ? 0 : Math.sin(time * 0.0015 + particle.row * 0.075 + particle.col * 0.025)
+        * (width < 700 ? 1.15 : 2.1) * particle.hairWeight;
+      const targetX = particle.ox + wind;
+      const eyeSqueeze = particle.eye ? 1 - blink * 0.88 : 1;
+      const targetY = particle.eye
+        ? particle.oy + (particle.oy - height * 0.365) * (eyeSqueeze - 1)
+        : particle.oy;
+
+      if (fallProgress < 1) {
+        // Each character starts just above its final position and drops into place.
+        particle.x = targetX;
+        particle.y = targetY - fallDistance * (1 - easedFall);
+        particle.vx = 0;
+        particle.vy = 0;
+      } else {
+        if (pointer.active) {
+          const dx = particle.x - pointer.x;
+          const dy = particle.y - pointer.y;
+          const distance = Math.hypot(dx, dy);
+
+          if (distance > 0.1 && distance < radius) {
+            const force = (1 - distance / radius) * 2.8;
+            particle.vx += (dx / distance) * force;
+            particle.vy += (dy / distance) * force;
+          }
         }
+
+        particle.vx += (targetX - particle.x) * 0.12;
+        particle.vy += (targetY - particle.y) * 0.12;
+        particle.vx *= 0.72;
+        particle.vy *= 0.72;
+        particle.x += particle.vx;
+        particle.y += particle.vy;
       }
 
-      particle.vx += (particle.ox - particle.x) * 0.12;
-      particle.vy += (particle.oy - particle.y) * 0.12;
-      particle.vx *= 0.72;
-      particle.vy *= 0.72;
-      particle.x += particle.vx;
-      particle.y += particle.vy;
-
+      // Hide most eye detail for a brief, subtle blink, then restore it smoothly.
+      const eyeLight = particle.eye ? 1 - blink * 0.72 : 1;
       const shimmer = Math.sin(time * 0.0018 + particle.col * 0.20 + particle.row * 0.08) * 3;
-      const light = Math.max(0, Math.min(255, particle.luminance + shimmer));
+      const light = Math.max(0, Math.min(255, (particle.luminance + shimmer) * eyeLight));
       const index = Math.max(0, Math.min(ramp.length - 1,
         Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
 
@@ -155,6 +208,7 @@
   image.onload = () => {
     resize();
     buildParticles();
+    entranceStartedAt = performance.now();
     requestAnimationFrame(draw);
   };
   image.onerror = () => {
