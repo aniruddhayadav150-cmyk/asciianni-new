@@ -103,7 +103,8 @@
           imageX,
           imageY,
           hairWeight,
-          eye: leftEye || rightEye
+          eye: leftEye || rightEye,
+          flowOffset: ((col * 37 + row * 19) % 47) / 47
         });
       }
     }
@@ -140,13 +141,11 @@
     ctx.textBaseline = 'middle';
 
     for (const particle of particles) {
-      // Start on black, then let a softly staggered wave of particles fall together.
-      // 120ms blank + 850ms stagger + 1030ms fall = 2 seconds total.
-      const rowDelay = 120 + particle.imageY * 850;
-      const fallDuration = 1030;
+      // Keep the first 180ms fully blank, then reveal every particle as one flowing mass.
+      const fallStart = 180 + particle.imageY * 620 + particle.flowOffset * 170;
       const fallProgress = reduceMotion
         ? 1
-        : Math.max(0, Math.min(1, (elapsed - rowDelay) / fallDuration));
+        : Math.max(0, Math.min(1, (elapsed - fallStart) / 1050));
       const easedFall = 1 - Math.pow(1 - fallProgress, 3);
 
       const wind = reduceMotion ? 0 : Math.sin(time * 0.0015 + particle.row * 0.075 + particle.col * 0.025)
@@ -156,10 +155,11 @@
       const targetY = particle.eye
         ? particle.oy + (particle.oy - height * 0.365) * (eyeSqueeze - 1)
         : particle.oy;
+      const startX = targetX + Math.sin(particle.flowOffset * Math.PI * 2) * 18;
       const startY = -Math.max(16, fontSize * 2);
 
       if (fallProgress < 1) {
-        particle.x = targetX;
+        particle.x = startX + (targetX - startX) * easedFall;
         particle.y = startY + (targetY - startY) * easedFall;
         particle.vx = 0;
         particle.vy = 0;
