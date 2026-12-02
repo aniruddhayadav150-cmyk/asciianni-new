@@ -7,14 +7,23 @@
   const pointer = { x: 0, y: 0, active: false };
   const image = new Image();
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isMobile = window.matchMedia('(max-width: 699px), (pointer: coarse)').matches;
+  const colorPalette = Array.from({ length: 256 }, (_, light) =>
+    `rgb(${light},${light},${Math.min(255, light + 5)})`
+  );
 
   let particles = [];
   let lastWidth = 0;
   let lastHeight = 0;
   let entranceStartedAt = 0;
+  let lastFrameAt = 0;
+
+  function pixelRatio() {
+    return Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2);
+  }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = pixelRatio();
     const cssWidth = window.innerWidth;
     const cssHeight = window.innerHeight;
 
@@ -45,7 +54,8 @@
 
     const left = (width - drawWidth) / 2;
     const top = (height - drawHeight) / 2;
-    const rows = width < 700 ? 140 : 92;
+    // Fewer particles on phones avoids thousands of costly text draws per frame.
+    const rows = width < 700 ? 76 : 92;
     const cols = Math.max(40, Math.round(rows * aspect));
 
     const sample = document.createElement('canvas');
@@ -80,7 +90,6 @@
           ? Math.min(1, (imageY - 0.12) * 1.8)
           : rightLock ? Math.min(0.75, (imageY - 0.20) * 1.5) : 0;
 
-        // Eye centers and bounds are fitted to the supplied portrait (normalized image coordinates).
         const leftEye = (
           Math.pow((imageX - 0.462) / 0.044, 2) +
           Math.pow((imageY - 0.350) / 0.018, 2)
@@ -119,7 +128,14 @@
   }
 
   function draw(time) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap phone rendering at ~30fps; desktop animation remains full-rate.
+    if (isMobile && time - lastFrameAt < 32) {
+      requestAnimationFrame(draw);
+      return;
+    }
+    lastFrameAt = time;
+
+    const dpr = pixelRatio();
     const width = window.innerWidth;
     const height = window.innerHeight;
 
@@ -134,14 +150,15 @@
 
     const elapsed = entranceStartedAt ? time - entranceStartedAt : 0;
     const radius = width < 700 ? 55 : 78;
+    const radiusSquared = radius * radius;
     const blink = blinkAmount(elapsed);
-    const fontSize = height / (width < 700 ? 140 : 92) * 1.08;
+    const fontSize = height / (width < 700 ? 76 : 92) * 1.08;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.max(4, fontSize)}px Menlo, Monaco, Consolas, monospace`;
 
     for (const particle of particles) {
-      // Keep the first 180ms fully blank, then reveal every particle as one flowing mass.
       const fallStart = 180 + particle.imageY * 620 + particle.flowOffset * 170;
       const fallProgress = reduceMotion
         ? 1
@@ -164,9 +181,10 @@
         if (pointer.active) {
           const dx = particle.x - pointer.x;
           const dy = particle.y - pointer.y;
-          const distance = Math.hypot(dx, dy);
+          const distanceSquared = dx * dx + dy * dy;
 
-          if (distance > 0.1 && distance < radius) {
+          if (distanceSquared > 0.01 && distanceSquared < radiusSquared) {
+            const distance = Math.sqrt(distanceSquared);
             const force = (1 - distance / radius) * 2.8;
             particle.vx += (dx / distance) * force;
             particle.vy += (dy / distance) * force;
@@ -183,12 +201,11 @@
 
       const eyeLight = particle.eye ? 1 - blink * 0.72 : 1;
       const shimmer = Math.sin(time * 0.0018 + particle.col * 0.20 + particle.row * 0.08) * 3;
-      const light = Math.max(0, Math.min(255, (particle.luminance + shimmer) * eyeLight));
+      const light = Math.max(0, Math.min(255, Math.round((particle.luminance + shimmer) * eyeLight)));
       const index = Math.max(0, Math.min(ramp.length - 1,
         Math.floor(Math.pow(light / 255, 0.9) * (ramp.length - 1))));
 
-      ctx.font = `500 ${Math.max(4, fontSize)}px Menlo, Monaco, Consolas, monospace`;
-      ctx.fillStyle = `rgb(${light},${light},${Math.min(255, light + 5)})`;
+      ctx.fillStyle = colorPalette[light];
       ctx.fillText(ramp[index], particle.x, particle.y);
     }
 
@@ -201,13 +218,21 @@
     pointer.active = true;
   }
 
-  window.addEventListener('resize', resize);
-  window.addEventListener('pointermove', updatePointer, { passive: true });
-  window.addEventListener('pointerleave', () => { pointer.active = false; });
-  window.addEventListener('touchmove', event => {
-    if (event.touches[0]) updatePointer(event.touches[0]);
-  }, { passive: true });
-  window.addEventListener('touchend', () => { pointer.active = false; });
+  canvas.addEventListener('pointerdown', event => {
+    updatePointer(event);
+    if (event.pointerType === 'touch') canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', updatePointer, { passive: true });
+  canvas.addEventListener('pointerup', () => { pointer.active = false; });
+  canvas.addEventListener('pointercancel', () => { pointer.active = false; });
+  canvas.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'touch') pointer.active = false;
+  });
+
+  window.addEventListener('resize', () => {
+    resize();
+    buildParticles();
+  });
 
   image.onload = () => {
     resize();
