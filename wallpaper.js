@@ -80,9 +80,9 @@
           ? Math.min(1, (imageY - 0.12) * 1.8)
           : rightLock ? Math.min(0.75, (imageY - 0.20) * 1.5) : 0;
 
-        // Eye masks are in portrait-relative coordinates, so they stay aligned on resize.
+        // Eye masks use portrait-relative coordinates and are kept separate from the nose.
         const leftEye = (
-          Math.pow((imageX - 0.568) / 0.040, 2) +
+          Math.pow((imageX - 0.510) / 0.038, 2) +
           Math.pow((imageY - 0.365) / 0.025, 2)
         ) <= 1;
         const rightEye = (
@@ -151,7 +151,6 @@
       const wind = reduceMotion ? 0 : Math.sin(time * 0.0015 + particle.row * 0.075 + particle.col * 0.025)
         * (width < 700 ? 1.15 : 2.1) * particle.hairWeight;
       const targetX = particle.ox + wind;
-      // Keep eye particles at their portrait-derived coordinates during a blink.
       const targetY = particle.oy;
       const startX = targetX + Math.sin(particle.flowOffset * Math.PI * 2) * 18;
       const startY = -Math.max(16, fontSize * 2);
@@ -182,7 +181,6 @@
         particle.y += particle.vy;
       }
 
-      // Only eye-region brightness changes; particles no longer shift toward a viewport-based center.
       const eyeLight = particle.eye ? 1 - blink * 0.72 : 1;
       const shimmer = Math.sin(time * 0.0018 + particle.col * 0.20 + particle.row * 0.08) * 3;
       const light = Math.max(0, Math.min(255, (particle.luminance + shimmer) * eyeLight));
